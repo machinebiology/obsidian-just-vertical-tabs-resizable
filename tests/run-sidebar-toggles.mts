@@ -26,6 +26,7 @@ const code = `(async () => {
   if (!plugin) throw new Error('Enable Just Vertical Tabs in the target development vault.');
   const passed = await jvtSidebarTests.runSidebarToggleTests(app, plugin);
   passed.push(await jvtSidebarTests.runTabBarResizeTest(app, plugin));
+  passed.push(await jvtSidebarTests.runDimmedTabsTest(app, plugin));
   passed.push(await jvtSidebarTests.runPerTabBarCollapseTest(app, plugin));
   passed.push(await jvtSidebarTests.runSidebarToggleLifecycleTest(
     app, plugin,

@@ -2,7 +2,9 @@ import { Platform, Plugin, debounce, setIcon, setTooltip, type Debouncer } from 
 import {
   DEFAULT_SETTINGS,
   JustVerticalTabsSettingTab,
+  MAX_DIMMED_TAB_OPACITY,
   MAX_TAB_BAR_WIDTH,
+  MIN_DIMMED_TAB_OPACITY,
   MIN_TAB_BAR_WIDTH,
   type JustVerticalTabsSettings,
   type SidebarTogglePlacement,
@@ -18,6 +20,7 @@ const RESIZE_HANDLE_CLASS = 'jvt-resize-handle';
 const COLLAPSED_CLASS = 'jvt-collapsed';
 const RESIZING_BODY_CLASS = 'jvt-is-resizing';
 const TAB_WIDTH_PROPERTY = '--jvt-tab-width';
+const DIMMED_TAB_OPACITY_PROPERTY = '--jvt-dimmed-tab-opacity';
 
 /** Throttle interval for dragover position tracking (ms). */
 const DRAG_THROTTLE_MS = 16;
@@ -254,6 +257,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
     }
     const body = this.app.workspace.containerEl.ownerDocument.body;
     body.style.removeProperty(TAB_WIDTH_PROPERTY);
+    body.style.removeProperty(DIMMED_TAB_OPACITY_PROPERTY);
     body.classList.remove(
       'jvt-active',
       'jvt-collapse-tab-bar',
@@ -276,6 +280,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
       collapsedTabBars: this.normalizeCollapsedTabBars(storedSettings.collapsedTabBars),
       side: this.normalizeSide(loadedData?.side),
       tabBarWidth: this.normalizeTabBarWidth(loadedData?.tabBarWidth),
+      dimmedTabOpacity: this.normalizeDimmedTabOpacity(loadedData?.dimmedTabOpacity),
       sidebarTogglePlacement: this.normalizeSidebarTogglePlacement(loadedData),
     };
   }
@@ -370,6 +375,19 @@ export default class JustVerticalTabsPlugin extends Plugin {
     return Math.round(Math.min(MAX_TAB_BAR_WIDTH, Math.max(MIN_TAB_BAR_WIDTH, width)));
   }
 
+  async updateDimmedTabOpacity(opacity: number): Promise<void> {
+    this.settings.dimmedTabOpacity = this.normalizeDimmedTabOpacity(opacity);
+    await this.saveSettings();
+  }
+
+  private normalizeDimmedTabOpacity(opacity: unknown): number {
+    if (typeof opacity !== 'number' || !Number.isFinite(opacity)) {
+      return DEFAULT_SETTINGS.dimmedTabOpacity;
+    }
+
+    return Math.round(Math.min(MAX_DIMMED_TAB_OPACITY, Math.max(MIN_DIMMED_TAB_OPACITY, opacity)));
+  }
+
   private normalizeSide(side: string | undefined): TabBarSide {
     return side === 'left' ? 'left' : 'right';
   }
@@ -425,6 +443,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
       this.settings.sidebarTogglePlacement === 'bottom'
     );
     body.style.setProperty(TAB_WIDTH_PROPERTY, `${this.settings.tabBarWidth}px`);
+    body.style.setProperty(DIMMED_TAB_OPACITY_PROPERTY, `${this.settings.dimmedTabOpacity}%`);
 
     this.isVerticalActive = body.classList.contains('jvt-active');
 

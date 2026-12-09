@@ -16,10 +16,14 @@ export interface JustVerticalTabsSettings {
   showCollapseTabBarButton: boolean;
   /** Width of the expanded vertical tab bar, in pixels. */
   tabBarWidth: number;
+  /** Opacity, in percent, of tab titles and the active tab's background while the pointer is away from the tab bar. */
+  dimmedTabOpacity: number;
 }
 
 export const MIN_TAB_BAR_WIDTH = 100;
 export const MAX_TAB_BAR_WIDTH = 480;
+export const MIN_DIMMED_TAB_OPACITY = 0;
+export const MAX_DIMMED_TAB_OPACITY = 100;
 
 export const DEFAULT_SETTINGS: JustVerticalTabsSettings = {
   side: 'right',
@@ -29,6 +33,7 @@ export const DEFAULT_SETTINGS: JustVerticalTabsSettings = {
   collapsedTabBars: {},
   showCollapseTabBarButton: true,
   tabBarWidth: 160,
+  dimmedTabOpacity: 50,
 };
 
 export class JustVerticalTabsSettingTab extends PluginSettingTab {
@@ -79,6 +84,19 @@ export class JustVerticalTabsSettingTab extends PluginSettingTab {
         },
       },
       {
+        name: 'Dimmed tab opacity',
+        desc: "Opacity of tab titles and the active tab's highlight while the mouse is outside the tab bar. Tab icons stay at full opacity. Moving the mouse over a tab bar restores its tabs to full opacity. Set to 100% to turn dimming off.",
+        control: {
+          type: 'slider',
+          key: 'dimmedTabOpacity',
+          defaultValue: DEFAULT_SETTINGS.dimmedTabOpacity,
+          min: MIN_DIMMED_TAB_OPACITY,
+          max: MAX_DIMMED_TAB_OPACITY,
+          step: 5,
+          displayFormat: (value) => `${value}%`,
+        },
+      },
+      {
         name: 'Show tab icons',
         desc: 'Show or hide the file-type icons displayed to the left of tab titles.',
         control: { type: 'toggle', key: 'showTabIcons' },
@@ -116,6 +134,11 @@ export class JustVerticalTabsSettingTab extends PluginSettingTab {
 
     if (key === 'tabBarWidth' && typeof value === 'number') {
       await this.plugin.updateTabBarWidth(value);
+      return;
+    }
+
+    if (key === 'dimmedTabOpacity' && typeof value === 'number') {
+      await this.plugin.updateDimmedTabOpacity(value);
       return;
     }
 
