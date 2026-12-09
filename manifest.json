@@ -1,6 +1,6 @@
 {
-  "id": "just-vertical-tabs",
-  "name": "Just Vertical Tabs",
+  "id": "obsidian-just-vertical-tabs-resizable",
+  "name": "Just Vertical Tabs (Resizable)",
   "version": "1.3.0",
   "minAppVersion": "1.13.0",
   "description": "Moves the tab bar from the top to a vertical orientation on the left or right side of the editor pane.",
