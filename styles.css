@@ -25,6 +25,14 @@ body.jvt-active .mod-root .workspace-tab-header-container {
   background-color: var(--background-secondary) !important;
 }
 
+/* Normal horizontal tab strips are window-drag regions, but that's less suitable
+   for a vertical pane that's potentially in the middle of the window.
+   Scoped to .mod-root so that tab strips on the sidebars are still draggable. */
+body.jvt-active .mod-root .workspace-tab-header-container,
+body.jvt-active .mod-root .workspace-tab-header-container * {
+  -webkit-app-region: no-drag !important;
+}
+
 body.jvt-active .mod-root .workspace-tab-header-container-inner {
   flex-direction: column !important;
   flex-wrap: nowrap !important;
