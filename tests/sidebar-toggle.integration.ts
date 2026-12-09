@@ -273,7 +273,7 @@ export async function runSidebarToggleLifecycleTest(
   try {
     await unload();
     unloaded = true;
-    check(!doc.querySelector('.jvt-left-sidebar-toggle, .jvt-right-sidebar-toggle, .jvt-collapse-tab-bar-button, .jvt-resize-handle'),
+    check(!doc.querySelector('.jvt-left-sidebar-toggle, .jvt-right-sidebar-toggle, .jvt-collapse-tab-bar-button, .jvt-resize-handle, .jvt-window-drag-region'),
       'Unload must remove custom controls.');
     check(!doc.body.style.getPropertyValue('--jvt-tab-width'), 'Unload must remove the tab-bar width.');
     check(!doc.body.style.getPropertyValue('--jvt-dimmed-tab-opacity'), 'Unload must remove the dimmed-tab opacity.');
@@ -323,6 +323,16 @@ export async function runTabBarResizeTest(
       check(containers().every((container) => Math.abs(container.getBoundingClientRect().width - 250) < 1),
         `${side}: tab bars must use the configured width.`);
       check(handlesShown().every(Boolean), `${side}: resize handles must be shown on an expanded tab bar.`);
+      for (const container of containers()) {
+        const region = container.firstElementChild;
+        check(region?.classList.contains('jvt-window-drag-region'),
+          `${side}: each tab bar must start with a window-drag strip.`);
+        const atTop = container.parentElement?.classList.contains('mod-top') === true;
+        const height = (region as HTMLElement).getBoundingClientRect().height;
+        const nativeHeight = parseFloat(win.getComputedStyle(container).getPropertyValue('--header-height')) || 40;
+        check(atTop ? Math.abs(height - nativeHeight) < 1 : height === 0,
+          `${side}: the window-drag strip must be header height at the top of the window, and hidden elsewhere.`);
+      }
     }
     const savedWidth = (): number => plugin.settings.tabBarWidth;
     await plugin.updateTabBarWidth(10);
@@ -338,7 +348,7 @@ export async function runTabBarResizeTest(
   }
   check(doc.body.style.getPropertyValue('--jvt-tab-width') === `${originalSettings.tabBarWidth}px`,
     'Restoring settings must restore the tab-bar width.');
-  return 'Tab-bar width setting, clamping, and resize-handle visibility on both sides';
+  return 'Tab-bar width setting, clamping, resize-handle visibility, and window-drag strips on both sides';
 }
 
 /** Tab titles are dimmed by the configured amount while icons stay at full opacity. */

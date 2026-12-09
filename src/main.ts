@@ -16,6 +16,8 @@ const TAB_HEADER_INNER_SELECTOR = '.mod-root .workspace-tab-header-inner';
 const VIEW_ACTIONS_SELECTOR = '.view-actions';
 const COLLAPSE_BUTTON_SELECTOR = '.jvt-collapse-tab-bar-button';
 const RESIZE_HANDLE_CLASS = 'jvt-resize-handle';
+/** Empty strip at the top of a tab bar that drags the window, like a native tab strip. */
+const WINDOW_DRAG_REGION_CLASS = 'jvt-window-drag-region';
 /** Marks a collapsed tab bar (on its tab header container). */
 const COLLAPSED_CLASS = 'jvt-collapsed';
 const RESIZING_BODY_CLASS = 'jvt-is-resizing';
@@ -250,6 +252,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
     this.removeCollapseButtons();
     this.endResizeDrag(false);
     this.removeResizeHandles();
+    this.removeWindowDragRegions();
     for (const container of Array.from(
       this.app.workspace.containerEl.querySelectorAll<HTMLElement>(`.${COLLAPSED_CLASS}`)
     )) {
@@ -865,7 +868,8 @@ export default class JustVerticalTabsPlugin extends Plugin {
 
   /**
    * Bring every vertical tab bar in the main workspace up to date: its
-   * collapsed state, its resize handle, and its collapse button.
+   * collapsed state, its resize handle, its window-drag strip, and its
+   * collapse button.
    */
   private syncTabBars(): void {
     const groups = this.getTabGroups();
@@ -883,6 +887,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
       const collapsed = this.isTabGroupCollapsed(group);
       container.classList.toggle(COLLAPSED_CLASS, collapsed);
       this.ensureResizeHandle(container);
+      this.ensureWindowDragRegion(container);
 
       if (this.settings.showCollapseTabBarButton) {
         this.ensureCollapseButton(container, collapsed);
@@ -975,6 +980,22 @@ export default class JustVerticalTabsPlugin extends Plugin {
     handle.addEventListener('mousedown', this.stopResizeHandleEvent);
     handle.addEventListener('dblclick', this.onResizeDoubleClick);
     this.resizeHandles.add(handle);
+  }
+
+  private ensureWindowDragRegion(container: HTMLElement): void {
+    const region = this.findDirectChild(container, WINDOW_DRAG_REGION_CLASS)
+      ?? container.createDiv({ cls: WINDOW_DRAG_REGION_CLASS });
+    if (container.firstElementChild !== region) {
+      container.prepend(region);
+    }
+  }
+
+  private removeWindowDragRegions(): void {
+    for (const region of Array.from(
+      this.app.workspace.containerEl.querySelectorAll<HTMLElement>(`.${WINDOW_DRAG_REGION_CLASS}`)
+    )) {
+      region.remove();
+    }
   }
 
   private removeResizeHandle(handle: HTMLElement): void {

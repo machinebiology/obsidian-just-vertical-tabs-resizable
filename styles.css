@@ -33,6 +33,22 @@ body.jvt-active .mod-root .workspace-tab-header-container * {
   -webkit-app-region: no-drag !important;
 }
 
+/* Compromise: a tab bar along the top edge of the window starts with an empty
+   strip as tall as a native tab strip, and that strip drags the window like
+   the empty space in a native tab strip does. Tab bars lower down get no strip.
+   Negative margins stretch the strip over the tab bar's 4px padding. */
+body.jvt-active .mod-root .workspace-tab-header-container > .jvt-window-drag-region {
+  display: none;
+}
+
+body.jvt-active .mod-root .workspace-tabs.mod-top > .workspace-tab-header-container > .jvt-window-drag-region {
+  display: block;
+  flex: 0 0 auto;
+  height: var(--header-height, 40px);
+  margin: -4px -4px 0;
+  -webkit-app-region: drag !important;
+}
+
 body.jvt-active .mod-root .workspace-tab-header-container-inner {
   flex-direction: column !important;
   flex-wrap: nowrap !important;

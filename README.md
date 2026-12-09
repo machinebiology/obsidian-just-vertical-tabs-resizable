@@ -8,6 +8,7 @@ Enables you to have note tabs aligned vertically instead of horizontally.
 
 - Vertical Tabs 
 - Orient tab bar on the left, or the right
+- An empty strip at the top of tab bars along the top of the window, as tall as a native tab strip, drags the window like a native tab strip does; the rest of the tab bar does not
 - Resize the tab bar by dragging its inner edge (double-click the edge to reset), or set the width in settings
 - Stable left-sidebar button at the top-left of the active note header, before navigation; the native control remains available when the header is hidden
 - Right-sidebar toggle placement options: native, note header, or bottom of the vertical tab bar (custom buttons stay in place when toggled)
