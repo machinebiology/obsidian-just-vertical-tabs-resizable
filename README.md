@@ -12,8 +12,9 @@ Enables you to have note tabs aligned vertically instead of horizontally.
 - Stable left-sidebar button at the top-left of the active note header, before navigation; the native control remains available when the header is hidden
 - Right-sidebar toggle placement options: native, note header, or bottom of the vertical tab bar (custom buttons stay in place when toggled)
 - Optional tab icons toggle
-- Command + setting to collapse the tab bar down to icons, or title initials when icons are hidden
-- Independent collapse/expand button pinned to the bottom of the vertical tab bar in every placement, directly above the sidebar button when both are at the bottom
+- Collapse each tab bar down to icons, or title initials when icons are hidden; split panes collapse independently and remember their state, and a setting chooses whether new tab bars start collapsed
+- Commands to toggle the active tab bar, or collapse or expand all of them
+- A collapse/expand button on every vertical tab bar, pinned to the bottom in every placement, directly above the sidebar button when both are at the bottom
 - Optional toggle to hide/show the collapse/expand button
 
 ## Installation

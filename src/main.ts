@@ -14,6 +14,8 @@ const TAB_HEADER_INNER_SELECTOR = '.mod-root .workspace-tab-header-inner';
 const VIEW_ACTIONS_SELECTOR = '.view-actions';
 const COLLAPSE_BUTTON_SELECTOR = '.jvt-collapse-tab-bar-button';
 const RESIZE_HANDLE_CLASS = 'jvt-resize-handle';
+/** Marks a collapsed tab bar (on its tab header container). */
+const COLLAPSED_CLASS = 'jvt-collapsed';
 const RESIZING_BODY_CLASS = 'jvt-is-resizing';
 const TAB_WIDTH_PROPERTY = '--jvt-tab-width';
 
@@ -23,6 +25,8 @@ const DRAG_THROTTLE_MS = 16;
 type LoadedSettings = Partial<JustVerticalTabsSettings> & {
   sidebarTogglePlacement?: SidebarTogglePlacement | 'bottom';
   moveToggleToHeader?: boolean;
+  /** Pre-1.4 global collapse setting; now the starting state for new tab bars. */
+  collapseTabBar?: boolean;
 };
 
 type DragPosition = {
@@ -58,6 +62,8 @@ type TabLeafLike = {
 };
 
 type TabGroupLike = {
+  /** Obsidian's internal tab-group ID, saved with the workspace layout. */
+  id?: unknown;
   children: TabLeafLike[];
   tabHeaderContainerEl: HTMLElement;
   getTabInsertLocation: (clientX: number) => TabInsertLocation;
@@ -79,8 +85,8 @@ type WorkspaceLike = {
 export default class JustVerticalTabsPlugin extends Plugin {
   settings: JustVerticalTabsSettings = DEFAULT_SETTINGS;
   tabLabelObserver: MutationObserver | null = null;
-  /** The element currently being observed by tabLabelObserver. */
-  tabLabelObserverTarget: HTMLElement | null = null;
+  /** The tab header containers currently observed by tabLabelObserver. */
+  tabLabelObserverTargets: HTMLElement[] = [];
   lastDragPosition: DragPosition | null = null;
   /** Timestamp of the last accepted dragover position update (for throttling). */
   lastDragUpdateTime = 0;
@@ -98,10 +104,17 @@ export default class JustVerticalTabsPlugin extends Plugin {
     | null = null;
   /** Cached vertical-mode state, updated on settings change. */
   isVerticalActive = false;
-  /** Bound handler for the collapse button click, stored for cleanup. */
-  private readonly collapseButtonClickHandler = (): void => {
-    void this.toggleCollapseTabBar();
+  /** Bound handler for collapse button clicks, stored for cleanup. */
+  private readonly collapseButtonClickHandler = (event: MouseEvent): void => {
+    const container = (event.currentTarget as HTMLElement | null)?.parentElement;
+    const group = this.getTabGroups().find((candidate) => candidate.tabHeaderContainerEl === container);
+    if (group) {
+      void this.toggleTabGroupCollapsed(group);
+    }
   };
+
+  /** Collapse state for tab groups without an ID; lasts only for this session. */
+  private readonly sessionCollapsedState = new WeakMap<TabGroupLike, boolean>();
 
   /** Separate from Obsidian's toggles, which the workspace reparents and animates. */
   private sidebarToggleButton: HTMLButtonElement | null = null;
@@ -138,7 +151,28 @@ export default class JustVerticalTabsPlugin extends Plugin {
     this.addCommand({
       id: 'toggle-collapse-tab-bar',
       name: 'Toggle collapsed tab bar',
-      callback: async () => this.toggleCollapseTabBar(),
+      checkCallback: (checking) => {
+        const group = this.getActiveTabGroup();
+        if (!group) {
+          return false;
+        }
+        if (!checking) {
+          void this.toggleTabGroupCollapsed(group);
+        }
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: 'collapse-all-tab-bars',
+      name: 'Collapse all tab bars',
+      callback: async () => this.setAllTabGroupsCollapsed(true),
+    });
+
+    this.addCommand({
+      id: 'expand-all-tab-bars',
+      name: 'Expand all tab bars',
+      callback: async () => this.setAllTabGroupsCollapsed(false),
     });
 
     this.ensureTabLabelObserver();
@@ -171,6 +205,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
       observer.observe(body, { attributes: true, attributeFilter: ['class'] });
       this.register(() => observer.disconnect());
       this.handleLayoutChange();
+      this.forgetClosedTabGroups();
     });
 
     this.registerEvent(
@@ -199,9 +234,14 @@ export default class JustVerticalTabsPlugin extends Plugin {
     this.lastDragPosition = null;
     this.isVerticalActive = false;
 
-    this.removeCollapseButton();
+    this.removeCollapseButtons();
     this.endResizeDrag(false);
     this.removeResizeHandles();
+    for (const container of Array.from(
+      this.app.workspace.containerEl.querySelectorAll<HTMLElement>(`.${COLLAPSED_CLASS}`)
+    )) {
+      container.classList.remove(COLLAPSED_CLASS);
+    }
     const body = this.app.workspace.containerEl.ownerDocument.body;
     body.style.removeProperty(TAB_WIDTH_PROPERTY);
     body.classList.remove(
@@ -216,9 +256,14 @@ export default class JustVerticalTabsPlugin extends Plugin {
 
   async loadSettings(): Promise<void> {
     const loadedData = (await this.loadData()) as LoadedSettings | null;
+    const { collapseTabBar: legacyCollapseTabBar, ...storedSettings } = loadedData ?? {};
     this.settings = {
       ...DEFAULT_SETTINGS,
-      ...loadedData,
+      ...storedSettings,
+      collapseNewTabBars: typeof storedSettings.collapseNewTabBars === 'boolean'
+        ? storedSettings.collapseNewTabBars
+        : legacyCollapseTabBar === true,
+      collapsedTabBars: this.normalizeCollapsedTabBars(storedSettings.collapsedTabBars),
       side: this.normalizeSide(loadedData?.side),
       tabBarWidth: this.normalizeTabBarWidth(loadedData?.tabBarWidth),
       sidebarTogglePlacement: this.normalizeSidebarTogglePlacement(loadedData),
@@ -235,9 +280,71 @@ export default class JustVerticalTabsPlugin extends Plugin {
     await this.saveSettings();
   }
 
-  async toggleCollapseTabBar(): Promise<void> {
-    this.settings.collapseTabBar = !this.settings.collapseTabBar;
+  isTabGroupCollapsed(group: TabGroupLike): boolean {
+    const id = this.getTabGroupId(group);
+    const remembered = id === null
+      ? this.sessionCollapsedState.get(group)
+      : this.settings.collapsedTabBars[id];
+    return remembered ?? this.settings.collapseNewTabBars;
+  }
+
+  async toggleTabGroupCollapsed(group: TabGroupLike): Promise<void> {
+    this.rememberCollapsed(group, !this.isTabGroupCollapsed(group));
+    await this.saveCollapseState();
+  }
+
+  async setAllTabGroupsCollapsed(collapsed: boolean): Promise<void> {
+    for (const group of this.getTabGroups()) {
+      this.rememberCollapsed(group, collapsed);
+    }
+    await this.saveCollapseState();
+  }
+
+  /** Record one tab group's state without mutating the shared settings object. */
+  private rememberCollapsed(group: TabGroupLike, collapsed: boolean): void {
+    const id = this.getTabGroupId(group);
+    if (id === null) {
+      this.sessionCollapsedState.set(group, collapsed);
+      return;
+    }
+    this.settings.collapsedTabBars = { ...this.settings.collapsedTabBars, [id]: collapsed };
+  }
+
+  /** Update the tab bars immediately, then persist. */
+  private async saveCollapseState(): Promise<void> {
+    this.applyTogglePlacement();
     await this.saveSettings();
+  }
+
+  /**
+   * Drop remembered states for tab groups that no longer exist, so the saved
+   * settings don't grow as panes are opened and closed. Run once the saved
+   * workspace layout has been restored.
+   */
+  private forgetClosedTabGroups(): void {
+    const openIds = new Set(this.getTabGroups().map((group) => this.getTabGroupId(group)));
+    const remembered = Object.entries(this.settings.collapsedTabBars);
+    const kept = remembered.filter(([id]) => openIds.has(id));
+    if (kept.length !== remembered.length) {
+      this.settings.collapsedTabBars = Object.fromEntries(kept);
+      void this.saveData(this.settings);
+    }
+  }
+
+  private getTabGroupId(group: TabGroupLike): string | null {
+    return typeof group.id === 'string' && group.id !== '' ? group.id : null;
+  }
+
+  private normalizeCollapsedTabBars(value: unknown): Record<string, boolean> {
+    const normalized: Record<string, boolean> = {};
+    if (typeof value === 'object' && value !== null) {
+      for (const [id, collapsed] of Object.entries(value)) {
+        if (typeof collapsed === 'boolean') {
+          normalized[id] = collapsed;
+        }
+      }
+    }
+    return normalized;
   }
 
   async updateTabBarWidth(width: number): Promise<void> {
@@ -302,7 +409,6 @@ export default class JustVerticalTabsPlugin extends Plugin {
     const body = this.app.workspace.containerEl.ownerDocument.body;
     body.classList.remove('jvt-side-left', 'jvt-side-right');
     body.classList.add(`jvt-side-${this.settings.side}`);
-    body.classList.toggle('jvt-collapse-tab-bar', this.settings.collapseTabBar);
     body.classList.toggle('jvt-hide-tab-icons', !this.settings.showTabIcons);
     body.classList.toggle(
       'jvt-sidebar-toggle-bottom',
@@ -575,11 +681,36 @@ export default class JustVerticalTabsPlugin extends Plugin {
     return null;
   }
 
+  /** All tab groups in the main workspace area, in layout order. */
+  private getTabGroups(): TabGroupLike[] {
+    const groups: TabGroupLike[] = [];
+    const visit = (node: unknown): void => {
+      if (this.isTabGroupLike(node)) {
+        groups.push(node);
+        return;
+      }
+      const candidate = node as { children?: unknown[] } | null | undefined;
+      if (Array.isArray(candidate?.children)) {
+        candidate.children.forEach(visit);
+      }
+    };
+    visit((this.app.workspace as unknown as WorkspaceLike).rootSplit);
+    return groups;
+  }
+
+  /** The tab group holding the most recently active note in the main workspace. */
+  private getActiveTabGroup(): TabGroupLike | null {
+    const { workspace } = this.app;
+    const parent: unknown = workspace.getMostRecentLeaf(workspace.rootSplit)?.parent;
+    return this.isTabGroupLike(parent) ? parent : null;
+  }
+
   private isTabGroupLike(value: unknown): value is TabGroupLike {
-    const candidate = value as TabGroupLike | null | undefined;
+    // Splits also have children but no tab header, so check the header defensively.
+    const candidate = value as Partial<TabGroupLike> | null | undefined;
     return !!candidate
       && Array.isArray(candidate.children)
-      && candidate.tabHeaderContainerEl.instanceOf(HTMLElement)
+      && candidate.tabHeaderContainerEl?.instanceOf(HTMLElement) === true
       && typeof candidate.getTabInsertLocation === 'function';
   }
 
@@ -606,43 +737,49 @@ export default class JustVerticalTabsPlugin extends Plugin {
    * Reconnects if the previously observed elements are no longer in the DOM.
    */
   private ensureTabLabelObserver(): void {
-    const tabContainer = activeDocument.querySelector<HTMLElement>(TAB_HEADER_CONTAINER_SELECTOR);
+    // Every tab bar can be collapsed independently, so watch all of them.
+    const containers = Array.from(
+      this.app.workspace.containerEl.querySelectorAll<HTMLElement>(TAB_HEADER_CONTAINER_SELECTOR)
+    );
 
     // If there's no container yet, clean up any stale observer.
-    if (!tabContainer) {
+    if (containers.length === 0) {
       this.disconnectTabLabelObserver();
       return;
     }
 
-    // If the observer target is still the same in-DOM element, keep it.
+    // If the observed containers are unchanged, keep the observer.
     if (
       this.tabLabelObserver
-      && this.tabLabelObserverTarget === tabContainer
-      && tabContainer.isConnected
+      && containers.length === this.tabLabelObserverTargets.length
+      && containers.every((container, index) => container === this.tabLabelObserverTargets[index])
     ) {
       return;
     }
 
-    // Target changed or was removed — reconnect.
+    // Containers were added, removed, or replaced, so reconnect.
     this.disconnectTabLabelObserver();
 
-    this.tabLabelObserver = new MutationObserver(() => {
+    const observer = new MutationObserver(() => {
       this.debouncedCollapsedLabelSync();
     });
 
-    this.tabLabelObserver.observe(tabContainer, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-    });
+    for (const container of containers) {
+      observer.observe(container, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    }
 
-    this.tabLabelObserverTarget = tabContainer;
+    this.tabLabelObserver = observer;
+    this.tabLabelObserverTargets = containers;
   }
 
   private disconnectTabLabelObserver(): void {
     this.tabLabelObserver?.disconnect();
     this.tabLabelObserver = null;
-    this.tabLabelObserverTarget = null;
+    this.tabLabelObserverTargets = [];
   }
 
   /**
@@ -651,7 +788,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
    */
   private syncCollapsedLabels(): void {
     const tabHeaderInners = Array.from(
-      activeDocument.querySelectorAll<HTMLElement>(TAB_HEADER_INNER_SELECTOR)
+      this.app.workspace.containerEl.querySelectorAll<HTMLElement>(TAB_HEADER_INNER_SELECTOR)
     );
 
     for (const innerEl of tabHeaderInners) {
@@ -694,86 +831,16 @@ export default class JustVerticalTabsPlugin extends Plugin {
 
     this.placeLeftSidebarToggleButton();
     this.placeSidebarToggleButton();
-    this.ensureResizeHandles();
-
-    if (!this.settings.showCollapseTabBarButton) {
-      this.removeCollapseButton();
-      return;
-    }
-
-    this.ensureCollapseButton();
-  }
-
-  private ensureCollapseButton(): void {
-    const tabContainer = this.app.workspace.containerEl.querySelector<HTMLElement>(TAB_HEADER_CONTAINER_SELECTOR);
-
-    if (!tabContainer) {
-      this.removeCollapseButton();
-      return;
-    }
-
-    let button = this.app.workspace.containerEl.querySelector<HTMLButtonElement>(COLLAPSE_BUTTON_SELECTOR);
-    if (!button) {
-      const createdButton = tabContainer.createEl('button', {
-        cls: 'clickable-icon jvt-collapse-tab-bar-button',
-      });
-      createdButton.type = 'button';
-      createdButton.addEventListener('click', this.collapseButtonClickHandler);
-      button = createdButton;
-    }
-
-    this.updateCollapseButton(button);
-
-    const toggle = this.sidebarToggleButton;
-    if (toggle?.parentElement === tabContainer) {
-      if (button.parentElement !== tabContainer || button.nextElementSibling !== toggle) {
-        tabContainer.insertBefore(button, toggle);
-      }
-    } else if (button.parentElement !== tabContainer) {
-      tabContainer.appendChild(button);
-    }
-  }
-
-  private updateCollapseButton(button: HTMLElement): void {
-    const actionLabel = this.settings.collapseTabBar ? 'Expand tab bar' : 'Collapse tab bar';
-
-    setTooltip(button, actionLabel, {
-      placement: this.settings.side === 'right' ? 'left' : 'right',
-    });
-    button.setAttribute('aria-expanded', String(!this.settings.collapseTabBar));
-    button.classList.toggle('is-collapsed', this.settings.collapseTabBar);
-
-    const icon = this.getCollapseButtonIcon();
-    if (button.dataset.jvtIcon !== icon) {
-      setIcon(button, icon);
-      button.dataset.jvtIcon = icon;
-    }
-  }
-
-  private getCollapseButtonIcon(): string {
-    if (this.settings.side === 'left') {
-      return this.settings.collapseTabBar ? 'chevrons-right' : 'chevrons-left';
-    }
-
-    return this.settings.collapseTabBar ? 'chevrons-left' : 'chevrons-right';
-  }
-
-  private removeCollapseButton(): void {
-    const button = this.app.workspace.containerEl.querySelector<HTMLElement>(COLLAPSE_BUTTON_SELECTOR);
-    if (button) {
-      button.removeEventListener('click', this.collapseButtonClickHandler);
-      button.remove();
-    }
+    this.syncTabBars();
   }
 
   /**
-   * Give every vertical tab bar in the main workspace a resize handle on its
-   * inner edge, and drop handles whose tab bar has left the workspace.
+   * Bring every vertical tab bar in the main workspace up to date: its
+   * collapsed state, its resize handle, and its collapse button.
    */
-  private ensureResizeHandles(): void {
-    const containers = Array.from(
-      this.app.workspace.containerEl.querySelectorAll<HTMLElement>(TAB_HEADER_CONTAINER_SELECTOR)
-    );
+  private syncTabBars(): void {
+    const groups = this.getTabGroups();
+    const containers = groups.map((group) => group.tabHeaderContainerEl);
 
     for (const handle of Array.from(this.resizeHandles)) {
       const parent = handle.parentElement;
@@ -782,19 +849,100 @@ export default class JustVerticalTabsPlugin extends Plugin {
       }
     }
 
-    for (const container of containers) {
-      const hasHandle = Array.from(container.children)
-        .some((child) => child.classList.contains(RESIZE_HANDLE_CLASS));
-      if (hasHandle) {
-        continue;
-      }
+    for (const group of groups) {
+      const container = group.tabHeaderContainerEl;
+      const collapsed = this.isTabGroupCollapsed(group);
+      container.classList.toggle(COLLAPSED_CLASS, collapsed);
+      this.ensureResizeHandle(container);
 
-      const handle = container.createDiv({ cls: RESIZE_HANDLE_CLASS });
-      handle.addEventListener('pointerdown', this.onResizePointerDown);
-      handle.addEventListener('mousedown', this.stopResizeHandleEvent);
-      handle.addEventListener('dblclick', this.onResizeDoubleClick);
-      this.resizeHandles.add(handle);
+      if (this.settings.showCollapseTabBarButton) {
+        this.ensureCollapseButton(container, collapsed);
+      } else {
+        this.removeCollapseButtonFrom(container);
+      }
     }
+  }
+
+  private findDirectChild(container: HTMLElement, className: string): HTMLElement | null {
+    return Array.from(container.children)
+      .find((child): child is HTMLElement => child.classList.contains(className)) ?? null;
+  }
+
+  private ensureCollapseButton(container: HTMLElement, collapsed: boolean): void {
+    let button = this.findDirectChild(container, 'jvt-collapse-tab-bar-button');
+    if (!button) {
+      const createdButton = container.createEl('button', {
+        cls: 'clickable-icon jvt-collapse-tab-bar-button',
+      });
+      createdButton.type = 'button';
+      createdButton.addEventListener('click', this.collapseButtonClickHandler);
+      button = createdButton;
+    }
+
+    this.updateCollapseButton(button, collapsed);
+
+    // When the right sidebar toggle is at the bottom of this tab bar, keep the
+    // collapse button directly above it.
+    const toggle = this.sidebarToggleButton;
+    if (toggle?.parentElement === container && button.nextElementSibling !== toggle) {
+      container.insertBefore(button, toggle);
+    }
+  }
+
+  private updateCollapseButton(button: HTMLElement, collapsed: boolean): void {
+    const actionLabel = collapsed ? 'Expand tab bar' : 'Collapse tab bar';
+
+    setTooltip(button, actionLabel, {
+      placement: this.settings.side === 'right' ? 'left' : 'right',
+    });
+    button.setAttribute('aria-expanded', String(!collapsed));
+    button.classList.toggle('is-collapsed', collapsed);
+
+    const icon = this.getCollapseButtonIcon(collapsed);
+    if (button.dataset.jvtIcon !== icon) {
+      setIcon(button, icon);
+      button.dataset.jvtIcon = icon;
+    }
+  }
+
+  private getCollapseButtonIcon(collapsed: boolean): string {
+    if (this.settings.side === 'left') {
+      return collapsed ? 'chevrons-right' : 'chevrons-left';
+    }
+
+    return collapsed ? 'chevrons-left' : 'chevrons-right';
+  }
+
+  private removeCollapseButton(button: HTMLElement): void {
+    button.removeEventListener('click', this.collapseButtonClickHandler);
+    button.remove();
+  }
+
+  private removeCollapseButtonFrom(container: HTMLElement): void {
+    const button = this.findDirectChild(container, 'jvt-collapse-tab-bar-button');
+    if (button) {
+      this.removeCollapseButton(button);
+    }
+  }
+
+  private removeCollapseButtons(): void {
+    for (const button of Array.from(
+      this.app.workspace.containerEl.querySelectorAll<HTMLElement>(COLLAPSE_BUTTON_SELECTOR)
+    )) {
+      this.removeCollapseButton(button);
+    }
+  }
+
+  private ensureResizeHandle(container: HTMLElement): void {
+    if (this.findDirectChild(container, RESIZE_HANDLE_CLASS)) {
+      return;
+    }
+
+    const handle = container.createDiv({ cls: RESIZE_HANDLE_CLASS });
+    handle.addEventListener('pointerdown', this.onResizePointerDown);
+    handle.addEventListener('mousedown', this.stopResizeHandleEvent);
+    handle.addEventListener('dblclick', this.onResizeDoubleClick);
+    this.resizeHandles.add(handle);
   }
 
   private removeResizeHandle(handle: HTMLElement): void {
@@ -822,12 +970,12 @@ export default class JustVerticalTabsPlugin extends Plugin {
   };
 
   private readonly onResizePointerDown = (event: PointerEvent): void => {
-    if (event.button !== 0 || this.resizeDrag || this.settings.collapseTabBar) {
+    if (event.button !== 0 || this.resizeDrag) {
       return;
     }
 
     const handle = event.currentTarget;
-    if (!(handle instanceof HTMLElement)) {
+    if (!(handle instanceof HTMLElement) || handle.parentElement?.classList.contains(COLLAPSED_CLASS)) {
       return;
     }
 
@@ -874,7 +1022,8 @@ export default class JustVerticalTabsPlugin extends Plugin {
 
   private readonly onResizeDoubleClick = (event: MouseEvent): void => {
     this.stopResizeHandleEvent(event);
-    if (!this.settings.collapseTabBar) {
+    const handle = event.currentTarget as HTMLElement | null;
+    if (!handle?.parentElement?.classList.contains(COLLAPSED_CLASS)) {
       void this.updateTabBarWidth(DEFAULT_SETTINGS.tabBarWidth);
     }
   };

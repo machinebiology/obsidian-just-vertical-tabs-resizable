@@ -102,7 +102,13 @@ export async function runSidebarToggleTests(
     for (const side of sides) {
       for (const collapseTabBar of [false, true]) {
         for (const showCollapseTabBarButton of [false, true]) {
-          await configure({ side, collapseTabBar, showCollapseTabBarButton, sidebarTogglePlacement: 'bottom' });
+          await configure({
+            side,
+            collapseNewTabBars: collapseTabBar,
+            collapsedTabBars: {},
+            showCollapseTabBarButton,
+            sidebarTogglePlacement: 'bottom',
+          });
           const button = customButton('right');
           const host = button.parentElement;
           check(host && host.matches('.workspace-tab-header-container'), 'Bottom button is not in the tab bar.');
@@ -310,7 +316,7 @@ export async function runTabBarResizeTest(
   });
   try {
     for (const side of ['left', 'right'] as const) {
-      plugin.settings = { ...originalSettings, side, collapseTabBar: false };
+      plugin.settings = { ...originalSettings, side, collapseNewTabBars: false, collapsedTabBars: {} };
       await plugin.updateTabBarWidth(250);
       check(containers().length > 0, 'There must be a vertical tab bar.');
       check(containers().every((container) => Math.abs(container.getBoundingClientRect().width - 250) < 1),
@@ -322,7 +328,7 @@ export async function runTabBarResizeTest(
     check(savedWidth() === 100, 'Widths below the minimum must be clamped.');
     await plugin.updateTabBarWidth(5000);
     check(savedWidth() === 480, 'Widths above the maximum must be clamped.');
-    plugin.settings.collapseTabBar = true;
+    plugin.settings = { ...plugin.settings, collapseNewTabBars: true, collapsedTabBars: {} };
     await plugin.saveSettings();
     check(handlesShown().every((shown) => !shown), 'Resize handles must be hidden on a collapsed tab bar.');
   } finally {
@@ -332,4 +338,73 @@ export async function runTabBarResizeTest(
   check(doc.body.style.getPropertyValue('--jvt-tab-width') === `${originalSettings.tabBarWidth}px`,
     'Restoring settings must restore the tab-bar width.');
   return 'Tab-bar width setting, clamping, and resize-handle visibility on both sides';
+}
+
+/** Each tab bar has its own collapse button, and it changes only that tab bar. */
+export async function runPerTabBarCollapseTest(
+  app: App,
+  plugin: JustVerticalTabsPlugin,
+): Promise<string> {
+  const { workspace } = app;
+  const originalSettings = { ...plugin.settings };
+  const originalLeaf = workspace.getMostRecentLeaf(workspace.rootSplit);
+  check(originalLeaf, 'Open a note in the main workspace before running these tests.');
+  const containers = (): HTMLElement[] => Array.from(
+    workspace.containerEl.querySelectorAll<HTMLElement>('.mod-root .workspace-tab-header-container'),
+  );
+  const collapseButton = (container: HTMLElement): HTMLButtonElement => {
+    const buttons = Array.from(container.children)
+      .filter((child): child is HTMLButtonElement => child.classList.contains('jvt-collapse-tab-bar-button'));
+    check(buttons.length === 1 && buttons[0], 'Each tab bar must have exactly one collapse button.');
+    return buttons[0];
+  };
+  let pair: HTMLElement[] = [];
+  const collapsedStates = (): boolean[] => pair.map((container) => {
+    const collapsed = container.classList.contains('jvt-collapsed');
+    check(collapseButton(container).getAttribute('aria-expanded') === String(!collapsed),
+      'A collapse button must reflect its own tab bar.');
+    return collapsed;
+  });
+  const sameStates = (actual: boolean[], expected: boolean[]): boolean =>
+    actual.length === expected.length && actual.every((state, index) => state === expected[index]);
+  let splitLeaf: ReturnType<typeof workspace.createLeafBySplit> | undefined;
+  try {
+    plugin.settings = {
+      ...originalSettings,
+      collapseNewTabBars: false,
+      collapsedTabBars: {},
+      showCollapseTabBarButton: true,
+    };
+    await plugin.saveSettings();
+    const before = containers();
+    splitLeaf = workspace.createLeafBySplit(originalLeaf, 'vertical');
+    await splitLeaf.setViewState({ type: 'empty' });
+    workspace.trigger('layout-change');
+    await new Promise<void>((resolve) => workspace.rootSplit.win.setTimeout(resolve, 100));
+    const first = originalLeaf.view.containerEl.closest('.workspace-tabs')
+      ?.querySelector<HTMLElement>(':scope > .workspace-tab-header-container');
+    const added = containers().filter((container) => !before.includes(container));
+    const second = added[0];
+    check(first && second && added.length === 1, 'The split must add exactly one tab bar.');
+    pair = [first, second];
+    check(sameStates(collapsedStates(), [false, false]), 'Both tab bars must start expanded.');
+
+    collapseButton(first).click();
+    check(sameStates(collapsedStates(), [true, false]), 'Collapsing the first tab bar must not collapse the second.');
+    collapseButton(second).click();
+    check(sameStates(collapsedStates(), [true, true]), 'The second tab bar must collapse independently.');
+    collapseButton(first).click();
+    check(sameStates(collapsedStates(), [false, true]), 'Expanding the first tab bar must not expand the second.');
+    check(Object.values(plugin.settings.collapsedTabBars).length === 2,
+      'Each tab bar must remember its own state.');
+
+    await plugin.setAllTabGroupsCollapsed(false);
+    check(sameStates(collapsedStates(), [false, false]), 'Expand all must expand every tab bar.');
+  } finally {
+    splitLeaf?.detach();
+    workspace.setActiveLeaf(originalLeaf, { focus: false });
+    plugin.settings = originalSettings;
+    await plugin.saveSettings();
+  }
+  return 'Each tab bar has its own collapse button that collapses and expands only that tab bar';
 }

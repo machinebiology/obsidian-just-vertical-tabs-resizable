@@ -9,7 +9,10 @@ export interface JustVerticalTabsSettings {
   side: TabBarSide;
   sidebarTogglePlacement: SidebarTogglePlacement;
   showTabIcons: boolean;
-  collapseTabBar: boolean;
+  /** Starting state for tab bars that have no remembered collapse state. */
+  collapseNewTabBars: boolean;
+  /** Remembered collapse state for each tab bar, keyed by Obsidian's tab-group ID. */
+  collapsedTabBars: Record<string, boolean>;
   showCollapseTabBarButton: boolean;
   /** Width of the expanded vertical tab bar, in pixels. */
   tabBarWidth: number;
@@ -22,7 +25,8 @@ export const DEFAULT_SETTINGS: JustVerticalTabsSettings = {
   side: 'right',
   sidebarTogglePlacement: 'header',
   showTabIcons: true,
-  collapseTabBar: false,
+  collapseNewTabBars: false,
+  collapsedTabBars: {},
   showCollapseTabBarButton: true,
   tabBarWidth: 160,
 };
@@ -80,9 +84,9 @@ export class JustVerticalTabsSettingTab extends PluginSettingTab {
         control: { type: 'toggle', key: 'showTabIcons' },
       },
       {
-        name: 'Collapse tab bar',
-        desc: 'Collapse the vertical tab bar so each tab shows only its icon, or title initials when tab icons are hidden. You can also toggle this from the command palette.',
-        control: { type: 'toggle', key: 'collapseTabBar' },
+        name: 'Collapse new tab bars',
+        desc: "Start new tab bars collapsed, so each tab shows only its icon, or title initials when tab icons are hidden. Each tab bar's own collapse button changes just that tab bar, and the plugin remembers its state. The command palette can also collapse or expand the active tab bar, or all of them.",
+        control: { type: 'toggle', key: 'collapseNewTabBars' },
       },
       {
         name: 'Show collapse button',
@@ -121,8 +125,8 @@ export class JustVerticalTabsSettingTab extends PluginSettingTab {
       return;
     }
 
-    if (key === 'collapseTabBar' && typeof value === 'boolean') {
-      this.plugin.settings.collapseTabBar = value;
+    if (key === 'collapseNewTabBars' && typeof value === 'boolean') {
+      this.plugin.settings.collapseNewTabBars = value;
       await this.plugin.saveSettings();
       return;
     }
