@@ -2,6 +2,8 @@ import { Plugin, debounce, setIcon, setTooltip, type Debouncer } from 'obsidian'
 import {
   DEFAULT_SETTINGS,
   JustVerticalTabsSettingTab,
+  MAX_TAB_BAR_WIDTH,
+  MIN_TAB_BAR_WIDTH,
   type JustVerticalTabsSettings,
   type SidebarTogglePlacement,
   type TabBarSide,
@@ -11,6 +13,9 @@ const TAB_HEADER_CONTAINER_SELECTOR = '.mod-root .workspace-tab-header-container
 const TAB_HEADER_INNER_SELECTOR = '.mod-root .workspace-tab-header-inner';
 const VIEW_ACTIONS_SELECTOR = '.view-actions';
 const COLLAPSE_BUTTON_SELECTOR = '.jvt-collapse-tab-bar-button';
+const RESIZE_HANDLE_CLASS = 'jvt-resize-handle';
+const RESIZING_BODY_CLASS = 'jvt-is-resizing';
+const TAB_WIDTH_PROPERTY = '--jvt-tab-width';
 
 /** Throttle interval for dragover position tracking (ms). */
 const DRAG_THROTTLE_MS = 16;
@@ -23,6 +28,13 @@ type LoadedSettings = Partial<JustVerticalTabsSettings> & {
 type DragPosition = {
   x: number;
   y: number;
+};
+
+type ResizeDrag = {
+  handle: HTMLElement;
+  pointerId: number;
+  startX: number;
+  startWidth: number;
 };
 
 type DragLikeEvent = {
@@ -94,6 +106,11 @@ export default class JustVerticalTabsPlugin extends Plugin {
   /** Separate from Obsidian's toggles, which the workspace reparents and animates. */
   private sidebarToggleButton: HTMLButtonElement | null = null;
   private leftSidebarToggleButton: HTMLButtonElement | null = null;
+
+  /** One resize handle per vertical tab bar in the main workspace. */
+  private readonly resizeHandles = new Set<HTMLElement>();
+  /** The resize drag in progress, if any. */
+  private resizeDrag: ResizeDrag | null = null;
 
   /** Debounced collapsed-label sync (16 ms, leading). */
   private readonly debouncedCollapsedLabelSync: Debouncer<[], void> = debounce(
@@ -183,7 +200,11 @@ export default class JustVerticalTabsPlugin extends Plugin {
     this.isVerticalActive = false;
 
     this.removeCollapseButton();
-    this.app.workspace.containerEl.ownerDocument.body.classList.remove(
+    this.endResizeDrag(false);
+    this.removeResizeHandles();
+    const body = this.app.workspace.containerEl.ownerDocument.body;
+    body.style.removeProperty(TAB_WIDTH_PROPERTY);
+    body.classList.remove(
       'jvt-active',
       'jvt-collapse-tab-bar',
       'jvt-hide-tab-icons',
@@ -199,6 +220,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
       ...DEFAULT_SETTINGS,
       ...loadedData,
       side: this.normalizeSide(loadedData?.side),
+      tabBarWidth: this.normalizeTabBarWidth(loadedData?.tabBarWidth),
       sidebarTogglePlacement: this.normalizeSidebarTogglePlacement(loadedData),
     };
   }
@@ -216,6 +238,19 @@ export default class JustVerticalTabsPlugin extends Plugin {
   async toggleCollapseTabBar(): Promise<void> {
     this.settings.collapseTabBar = !this.settings.collapseTabBar;
     await this.saveSettings();
+  }
+
+  async updateTabBarWidth(width: number): Promise<void> {
+    this.settings.tabBarWidth = this.normalizeTabBarWidth(width);
+    await this.saveSettings();
+  }
+
+  private normalizeTabBarWidth(width: unknown): number {
+    if (typeof width !== 'number' || !Number.isFinite(width)) {
+      return DEFAULT_SETTINGS.tabBarWidth;
+    }
+
+    return Math.round(Math.min(MAX_TAB_BAR_WIDTH, Math.max(MIN_TAB_BAR_WIDTH, width)));
   }
 
   private normalizeSide(side: string | undefined): TabBarSide {
@@ -273,6 +308,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
       'jvt-sidebar-toggle-bottom',
       this.settings.sidebarTogglePlacement === 'bottom'
     );
+    body.style.setProperty(TAB_WIDTH_PROPERTY, `${this.settings.tabBarWidth}px`);
 
     this.isVerticalActive = body.classList.contains('jvt-active');
 
@@ -658,6 +694,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
 
     this.placeLeftSidebarToggleButton();
     this.placeSidebarToggleButton();
+    this.ensureResizeHandles();
 
     if (!this.settings.showCollapseTabBarButton) {
       this.removeCollapseButton();
@@ -726,6 +763,141 @@ export default class JustVerticalTabsPlugin extends Plugin {
     if (button) {
       button.removeEventListener('click', this.collapseButtonClickHandler);
       button.remove();
+    }
+  }
+
+  /**
+   * Give every vertical tab bar in the main workspace a resize handle on its
+   * inner edge, and drop handles whose tab bar has left the workspace.
+   */
+  private ensureResizeHandles(): void {
+    const containers = Array.from(
+      this.app.workspace.containerEl.querySelectorAll<HTMLElement>(TAB_HEADER_CONTAINER_SELECTOR)
+    );
+
+    for (const handle of Array.from(this.resizeHandles)) {
+      const parent = handle.parentElement;
+      if (!parent || !containers.includes(parent)) {
+        this.removeResizeHandle(handle);
+      }
+    }
+
+    for (const container of containers) {
+      const hasHandle = Array.from(container.children)
+        .some((child) => child.classList.contains(RESIZE_HANDLE_CLASS));
+      if (hasHandle) {
+        continue;
+      }
+
+      const handle = container.createDiv({ cls: RESIZE_HANDLE_CLASS });
+      handle.addEventListener('pointerdown', this.onResizePointerDown);
+      handle.addEventListener('mousedown', this.stopResizeHandleEvent);
+      handle.addEventListener('dblclick', this.onResizeDoubleClick);
+      this.resizeHandles.add(handle);
+    }
+  }
+
+  private removeResizeHandle(handle: HTMLElement): void {
+    if (this.resizeDrag?.handle === handle) {
+      this.endResizeDrag(true);
+    }
+
+    handle.removeEventListener('pointerdown', this.onResizePointerDown);
+    handle.removeEventListener('mousedown', this.stopResizeHandleEvent);
+    handle.removeEventListener('dblclick', this.onResizeDoubleClick);
+    handle.remove();
+    this.resizeHandles.delete(handle);
+  }
+
+  private removeResizeHandles(): void {
+    for (const handle of Array.from(this.resizeHandles)) {
+      this.removeResizeHandle(handle);
+    }
+  }
+
+  /** Keep Obsidian's tab-bar mouse handling (such as tab dragging) away from the handle. */
+  private readonly stopResizeHandleEvent = (event: Event): void => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  private readonly onResizePointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0 || this.resizeDrag || this.settings.collapseTabBar) {
+      return;
+    }
+
+    const handle = event.currentTarget;
+    if (!(handle instanceof HTMLElement)) {
+      return;
+    }
+
+    this.stopResizeHandleEvent(event);
+    // Capture keeps move/up events coming to the handle even when the pointer leaves it.
+    handle.setPointerCapture(event.pointerId);
+    handle.addEventListener('pointermove', this.onResizePointerMove);
+    handle.addEventListener('pointerup', this.onResizePointerUp);
+    handle.addEventListener('pointercancel', this.onResizePointerUp);
+    this.resizeDrag = {
+      handle,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: this.settings.tabBarWidth,
+    };
+    this.app.workspace.containerEl.ownerDocument.body.classList.add(RESIZING_BODY_CLASS);
+  };
+
+  private readonly onResizePointerMove = (event: PointerEvent): void => {
+    const drag = this.resizeDrag;
+    if (!drag || event.pointerId !== drag.pointerId) {
+      return;
+    }
+
+    // The handle is on the bar's inner edge, so dragging toward the editor widens it.
+    const deltaX = event.clientX - drag.startX;
+    const width = this.normalizeTabBarWidth(
+      drag.startWidth + (this.settings.side === 'left' ? deltaX : -deltaX)
+    );
+    if (width === this.settings.tabBarWidth) {
+      return;
+    }
+
+    // Update the layout live; the setting is saved once, when the drag ends.
+    this.settings.tabBarWidth = width;
+    this.app.workspace.containerEl.ownerDocument.body.style.setProperty(TAB_WIDTH_PROPERTY, `${width}px`);
+  };
+
+  private readonly onResizePointerUp = (event: PointerEvent): void => {
+    if (event.pointerId === this.resizeDrag?.pointerId) {
+      this.endResizeDrag(true);
+    }
+  };
+
+  private readonly onResizeDoubleClick = (event: MouseEvent): void => {
+    this.stopResizeHandleEvent(event);
+    if (!this.settings.collapseTabBar) {
+      void this.updateTabBarWidth(DEFAULT_SETTINGS.tabBarWidth);
+    }
+  };
+
+  /** Finish the current resize drag, optionally saving a changed width. */
+  private endResizeDrag(save: boolean): void {
+    const drag = this.resizeDrag;
+    if (!drag) {
+      return;
+    }
+
+    this.resizeDrag = null;
+    const { handle, pointerId } = drag;
+    handle.removeEventListener('pointermove', this.onResizePointerMove);
+    handle.removeEventListener('pointerup', this.onResizePointerUp);
+    handle.removeEventListener('pointercancel', this.onResizePointerUp);
+    if (handle.hasPointerCapture(pointerId)) {
+      handle.releasePointerCapture(pointerId);
+    }
+    this.app.workspace.containerEl.ownerDocument.body.classList.remove(RESIZING_BODY_CLASS);
+
+    if (save && this.settings.tabBarWidth !== drag.startWidth) {
+      void this.saveSettings();
     }
   }
 

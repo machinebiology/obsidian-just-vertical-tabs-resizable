@@ -8,6 +8,7 @@ Enables you to have note tabs aligned vertically instead of horizontally.
 
 - Vertical Tabs 
 - Orient tab bar on the left, or the right
+- Resize the tab bar by dragging its inner edge (double-click the edge to reset), or set the width in settings
 - Stable left-sidebar button at the top-left of the active note header, before navigation; the native control remains available when the header is hidden
 - Right-sidebar toggle placement options: native, note header, or bottom of the vertical tab bar (custom buttons stay in place when toggled)
 - Optional tab icons toggle
@@ -28,4 +29,4 @@ Enables you to have note tabs aligned vertically instead of horizontally.
 
 - `npm run lint` and `npm run build`
 - Reload the plugin in a running development vault, then run `npm run test:integration -- <vault-name>` (Node 22.6+ and the Obsidian CLI required).
-- The integration checks exercise real sidebar animations, both tab-bar sides and widths, placement settings, header visibility, split changes, and unload cleanup. They temporarily change the UI and reload the plugin, restoring settings and sidebar state afterward; use a development vault with a note open and avoid interacting during the run.
+- The integration checks exercise real sidebar animations, both tab-bar sides and widths, the tab-bar width setting, placement settings, header visibility, split changes, and unload cleanup. They temporarily change the UI and reload the plugin, restoring settings and sidebar state afterward; use a development vault with a note open and avoid interacting during the run.

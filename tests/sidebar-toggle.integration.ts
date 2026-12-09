@@ -267,8 +267,9 @@ export async function runSidebarToggleLifecycleTest(
   try {
     await unload();
     unloaded = true;
-    check(!doc.querySelector('.jvt-left-sidebar-toggle, .jvt-right-sidebar-toggle, .jvt-collapse-tab-bar-button'),
+    check(!doc.querySelector('.jvt-left-sidebar-toggle, .jvt-right-sidebar-toggle, .jvt-collapse-tab-bar-button, .jvt-resize-handle'),
       'Unload must remove custom controls.');
+    check(!doc.body.style.getPropertyValue('--jvt-tab-width'), 'Unload must remove the tab-bar width.');
     for (const button of Array.from(buttons)) {
       button.click();
     }
@@ -289,4 +290,46 @@ export async function runSidebarToggleLifecycleTest(
     }
   }
   return 'Unload cleans up controls/listeners; late settings saves cannot resurrect them';
+}
+
+/** The tab-bar width setting drives every vertical tab bar, and handles follow collapse state. */
+export async function runTabBarResizeTest(
+  app: App,
+  plugin: JustVerticalTabsPlugin,
+): Promise<string> {
+  const doc = app.workspace.containerEl.ownerDocument;
+  const win = app.workspace.rootSplit.win;
+  const originalSettings = { ...plugin.settings };
+  const containers = (): HTMLElement[] => Array.from(
+    app.workspace.containerEl.querySelectorAll<HTMLElement>('.mod-root .workspace-tab-header-container'),
+  );
+  const handlesShown = (): boolean[] => containers().map((container) => {
+    const handles = Array.from(container.children).filter((child) => child.classList.contains('jvt-resize-handle'));
+    check(handles.length === 1, 'Each vertical tab bar must have exactly one resize handle.');
+    return win.getComputedStyle(handles[0] as HTMLElement).display !== 'none';
+  });
+  try {
+    for (const side of ['left', 'right'] as const) {
+      plugin.settings = { ...originalSettings, side, collapseTabBar: false };
+      await plugin.updateTabBarWidth(250);
+      check(containers().length > 0, 'There must be a vertical tab bar.');
+      check(containers().every((container) => Math.abs(container.getBoundingClientRect().width - 250) < 1),
+        `${side}: tab bars must use the configured width.`);
+      check(handlesShown().every(Boolean), `${side}: resize handles must be shown on an expanded tab bar.`);
+    }
+    const savedWidth = (): number => plugin.settings.tabBarWidth;
+    await plugin.updateTabBarWidth(10);
+    check(savedWidth() === 100, 'Widths below the minimum must be clamped.');
+    await plugin.updateTabBarWidth(5000);
+    check(savedWidth() === 480, 'Widths above the maximum must be clamped.');
+    plugin.settings.collapseTabBar = true;
+    await plugin.saveSettings();
+    check(handlesShown().every((shown) => !shown), 'Resize handles must be hidden on a collapsed tab bar.');
+  } finally {
+    plugin.settings = originalSettings;
+    await plugin.saveSettings();
+  }
+  check(doc.body.style.getPropertyValue('--jvt-tab-width') === `${originalSettings.tabBarWidth}px`,
+    'Restoring settings must restore the tab-bar width.');
+  return 'Tab-bar width setting, clamping, and resize-handle visibility on both sides';
 }

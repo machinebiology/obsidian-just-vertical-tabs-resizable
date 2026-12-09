@@ -326,3 +326,64 @@ body.jvt-active.jvt-side-right .mod-root .workspace-tab-header-container {
   border-right: none !important;
   border-left: 1px solid var(--divider-color);
 }
+
+/* --- 3. Drag-to-resize handle --- */
+/* The handle sits just inside the tab bar's inner edge (the edge next to the
+   editor). The tab bar clips overflow, so the handle can't straddle the border. */
+body.jvt-active .mod-root .workspace-tab-header-container {
+  position: relative;
+}
+
+body.jvt-active .mod-root .jvt-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  z-index: 2;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+body.jvt-active.jvt-side-left .mod-root .jvt-resize-handle {
+  right: 0;
+}
+
+body.jvt-active.jvt-side-right .mod-root .jvt-resize-handle {
+  left: 0;
+}
+
+/* Highlight the border line while hovering or dragging. */
+body.jvt-active .mod-root .jvt-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background-color: transparent;
+  transition: background-color 120ms ease-in-out;
+}
+
+body.jvt-active.jvt-side-left .mod-root .jvt-resize-handle::after {
+  right: 0;
+}
+
+body.jvt-active.jvt-side-right .mod-root .jvt-resize-handle::after {
+  left: 0;
+}
+
+body.jvt-active .mod-root .jvt-resize-handle:hover::after,
+body.jvt-active.jvt-is-resizing .mod-root .jvt-resize-handle::after {
+  background-color: var(--interactive-accent);
+}
+
+/* The collapsed bar has a fixed width, so it has nothing to resize. */
+body.jvt-active.jvt-collapse-tab-bar .mod-root .jvt-resize-handle {
+  display: none;
+}
+
+/* Keep the resize cursor and stop text selection while the pointer is off the handle. */
+body.jvt-active.jvt-is-resizing,
+body.jvt-active.jvt-is-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}

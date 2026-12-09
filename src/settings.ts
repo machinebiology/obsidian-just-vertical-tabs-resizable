@@ -11,7 +11,12 @@ export interface JustVerticalTabsSettings {
   showTabIcons: boolean;
   collapseTabBar: boolean;
   showCollapseTabBarButton: boolean;
+  /** Width of the expanded vertical tab bar, in pixels. */
+  tabBarWidth: number;
 }
+
+export const MIN_TAB_BAR_WIDTH = 100;
+export const MAX_TAB_BAR_WIDTH = 480;
 
 export const DEFAULT_SETTINGS: JustVerticalTabsSettings = {
   side: 'right',
@@ -19,6 +24,7 @@ export const DEFAULT_SETTINGS: JustVerticalTabsSettings = {
   showTabIcons: true,
   collapseTabBar: false,
   showCollapseTabBarButton: true,
+  tabBarWidth: 160,
 };
 
 export class JustVerticalTabsSettingTab extends PluginSettingTab {
@@ -56,6 +62,19 @@ export class JustVerticalTabsSettingTab extends PluginSettingTab {
         },
       },
       {
+        name: 'Tab bar width',
+        desc: 'Width of the expanded vertical tab bar. You can also drag the inner edge of the tab bar; double-click the edge to reset.',
+        control: {
+          type: 'slider',
+          key: 'tabBarWidth',
+          defaultValue: DEFAULT_SETTINGS.tabBarWidth,
+          min: MIN_TAB_BAR_WIDTH,
+          max: MAX_TAB_BAR_WIDTH,
+          step: 10,
+          displayFormat: (value) => `${value}px`,
+        },
+      },
+      {
         name: 'Show tab icons',
         desc: 'Show or hide the file-type icons displayed to the left of tab titles.',
         control: { type: 'toggle', key: 'showTabIcons' },
@@ -88,6 +107,11 @@ export class JustVerticalTabsSettingTab extends PluginSettingTab {
       this.plugin.settings.sidebarTogglePlacement =
         this.plugin.normalizeSidebarTogglePlacementValue(value);
       await this.plugin.saveSettings();
+      return;
+    }
+
+    if (key === 'tabBarWidth' && typeof value === 'number') {
+      await this.plugin.updateTabBarWidth(value);
       return;
     }
 
