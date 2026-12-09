@@ -22,8 +22,8 @@ if (!script) {
 // Use Obsidian's real renderer rather than mocking its DOM-moving animation code.
 const code = `(async () => {
   ${script}
-  const plugin = app.plugins.plugins['just-vertical-tabs'];
-  if (!plugin) throw new Error('Enable Just Vertical Tabs in the target development vault.');
+  const plugin = app.plugins.plugins['obsidian-just-vertical-tabs-resizable'];
+  if (!plugin) throw new Error('Enable Just Vertical Tabs (Resizable) in the target development vault.');
   const passed = await jvtSidebarTests.runSidebarToggleTests(app, plugin);
   passed.push(await jvtSidebarTests.runTabBarResizeTest(app, plugin));
   passed.push(await jvtSidebarTests.runDimmedTabsTest(app, plugin));
@@ -31,8 +31,8 @@ const code = `(async () => {
   passed.push(await jvtSidebarTests.runPopoutWindowTest(app, plugin));
   passed.push(await jvtSidebarTests.runSidebarToggleLifecycleTest(
     app, plugin,
-    () => app.plugins.unloadPlugin('just-vertical-tabs'),
-    () => app.plugins.loadPlugin('just-vertical-tabs'),
+    () => app.plugins.unloadPlugin('obsidian-just-vertical-tabs-resizable'),
+    () => app.plugins.loadPlugin('obsidian-just-vertical-tabs-resizable'),
   ));
   return JSON.stringify(passed);
 })()`;
