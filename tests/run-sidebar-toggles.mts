@@ -28,6 +28,7 @@ const code = `(async () => {
   passed.push(await jvtSidebarTests.runTabBarResizeTest(app, plugin));
   passed.push(await jvtSidebarTests.runDimmedTabsTest(app, plugin));
   passed.push(await jvtSidebarTests.runPerTabBarCollapseTest(app, plugin));
+  passed.push(await jvtSidebarTests.runPopoutWindowTest(app, plugin));
   passed.push(await jvtSidebarTests.runSidebarToggleLifecycleTest(
     app, plugin,
     () => app.plugins.unloadPlugin('just-vertical-tabs'),

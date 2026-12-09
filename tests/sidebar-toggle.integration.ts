@@ -461,3 +461,43 @@ export async function runPerTabBarCollapseTest(
   }
   return 'Each tab bar has its own collapse button that collapses and expands only that tab bar';
 }
+
+/** A popout window's tab bar gets the same controls, body classes, and settings as the main window. */
+export async function runPopoutWindowTest(
+  app: App,
+  plugin: JustVerticalTabsPlugin,
+): Promise<string> {
+  const { workspace } = app;
+  const mainWin = workspace.rootSplit.win;
+  const wait = (ms: number): Promise<void> => new Promise((resolve) => mainWin.setTimeout(resolve, ms));
+  const originalSettings = { ...plugin.settings };
+  const leaf = workspace.openPopoutLeaf();
+  try {
+    await leaf.setViewState({ type: 'empty' });
+    await wait(500);
+    const popoutBody = leaf.view.containerEl.ownerDocument.body;
+    check(popoutBody !== mainWin.document.body, 'The popout leaf must be in its own window.');
+    plugin.settings = { ...originalSettings, collapseNewTabBars: false, collapsedTabBars: {}, showCollapseTabBarButton: true };
+    await plugin.updateTabBarWidth(220);
+    await plugin.updateDimmedTabOpacity(40);
+    check(popoutBody.classList.contains('jvt-active'), 'The popout body must have the plugin body class.');
+    check(popoutBody.style.getPropertyValue('--jvt-tab-width') === '220px', 'The popout must use the tab-bar width setting.');
+    check(popoutBody.style.getPropertyValue('--jvt-dimmed-tab-opacity') === '40%', 'The popout must use the dimmed-tab opacity setting.');
+    const container = popoutBody.querySelector<HTMLElement>('.mod-root .workspace-tab-header-container');
+    check(container, 'The popout must have a tab bar.');
+    check(container.firstElementChild?.classList.contains('jvt-window-drag-region'),
+      'The popout tab bar must start with a window-drag strip.');
+    const popoutWin = container.ownerDocument.defaultView;
+    check(popoutWin, 'The popout document must have a window.');
+    const nativeHeight = parseFloat(popoutWin.getComputedStyle(container).getPropertyValue('--header-height')) || 40;
+    const stripHeight = (container.firstElementChild as HTMLElement).getBoundingClientRect().height;
+    check(Math.abs(stripHeight - nativeHeight) < 1, 'The popout window-drag strip must be header height.');
+    check(container.querySelector(':scope > .jvt-resize-handle'), 'The popout tab bar must have a resize handle.');
+    check(container.querySelector(':scope > .jvt-collapse-tab-bar-button'), 'The popout tab bar must have a collapse button.');
+  } finally {
+    leaf.detach();
+    plugin.settings = originalSettings;
+    await plugin.saveSettings();
+  }
+  return 'Popout windows get the window-drag strip, resize handle, collapse button, and settings';
+}

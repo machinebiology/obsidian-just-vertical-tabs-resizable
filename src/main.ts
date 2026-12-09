@@ -79,6 +79,8 @@ type WorkspaceLike = {
     parent?: unknown;
   } | null;
   rootSplit?: unknown;
+  /** Holds one child per popout window; each popout window holds its own splits and tab groups. */
+  floatingSplit?: unknown;
   getDropDirection: (
     event: DragLikeEvent,
     rect: DOMRect,
@@ -135,10 +137,12 @@ export default class JustVerticalTabsPlugin extends Plugin {
   private sidebarToggleButton: HTMLButtonElement | null = null;
   private leftSidebarToggleButton: HTMLButtonElement | null = null;
 
-  /** One resize handle per vertical tab bar in the main workspace. */
+  /** One resize handle per vertical tab bar, in the main window and in popout windows. */
   private readonly resizeHandles = new Set<HTMLElement>();
   /** The resize drag in progress, if any. */
   private resizeDrag: ResizeDrag | null = null;
+  /** Windows whose drag events are already tracked for vertical tab reordering. */
+  private readonly dragTrackedWindows = new WeakSet<Window>();
 
   /** Debounced collapsed-label sync (16 ms, leading). */
   private readonly debouncedCollapsedLabelSync: Debouncer<[], void> = debounce(
@@ -157,7 +161,6 @@ export default class JustVerticalTabsPlugin extends Plugin {
   async onload(): Promise<void> {
     await this.loadSettings();
 
-    this.app.workspace.containerEl.ownerDocument.body.classList.add('jvt-active');
     this.isVerticalActive = true;
     this.applySettings();
 
@@ -191,7 +194,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
     });
 
     this.ensureTabLabelObserver();
-    this.registerDragTracking();
+    this.registerDragTracking(window);
     this.patchWorkspaceDragBehavior();
     this.debouncedCollapsedLabelSync();
 
@@ -232,6 +235,15 @@ export default class JustVerticalTabsPlugin extends Plugin {
     this.register(() => this.removeSidebarToggleButton());
     this.register(() => this.removeLeftSidebarToggleButton());
 
+    // A popout window has its own document, so it needs the body classes,
+    // settings, and drag tracking that the main window gets.
+    this.registerEvent(
+      this.app.workspace.on('window-open', (_workspaceWindow, popoutWindow) => {
+        this.registerDragTracking(popoutWindow);
+        this.handleLayoutChange();
+      })
+    );
+
     this.registerEvent(
       this.app.workspace.on('layout-change', () => {
         this.debouncedLayoutChange();
@@ -253,22 +265,57 @@ export default class JustVerticalTabsPlugin extends Plugin {
     this.endResizeDrag(false);
     this.removeResizeHandles();
     this.removeWindowDragRegions();
-    for (const container of Array.from(
-      this.app.workspace.containerEl.querySelectorAll<HTMLElement>(`.${COLLAPSED_CLASS}`)
-    )) {
+    for (const container of this.queryAllWindows(`.${COLLAPSED_CLASS}`)) {
       container.classList.remove(COLLAPSED_CLASS);
     }
-    const body = this.app.workspace.containerEl.ownerDocument.body;
-    body.style.removeProperty(TAB_WIDTH_PROPERTY);
-    body.style.removeProperty(DIMMED_TAB_OPACITY_PROPERTY);
-    body.classList.remove(
-      'jvt-active',
-      'jvt-collapse-tab-bar',
-      'jvt-hide-tab-icons',
-      'jvt-side-left',
-      'jvt-side-right',
-      'jvt-sidebar-toggle-bottom'
-    );
+    for (const body of this.getWindowBodies()) {
+      body.style.removeProperty(TAB_WIDTH_PROPERTY);
+      body.style.removeProperty(DIMMED_TAB_OPACITY_PROPERTY);
+      body.classList.remove(
+        'jvt-active',
+        'jvt-collapse-tab-bar',
+        'jvt-hide-tab-icons',
+        'jvt-side-left',
+        'jvt-side-right',
+        'jvt-sidebar-toggle-bottom',
+        RESIZING_BODY_CLASS
+      );
+    }
+  }
+
+  /**
+   * The body of the main window and of every open popout window. Each window
+   * has its own document, so body classes and properties must be set on each.
+   */
+  private getWindowBodies(): HTMLElement[] {
+    const bodies = new Set<HTMLElement>([this.app.workspace.containerEl.ownerDocument.body]);
+    for (const group of this.getTabGroups()) {
+      bodies.add(group.tabHeaderContainerEl.ownerDocument.body);
+    }
+    return Array.from(bodies);
+  }
+
+  /** Find matching elements in the main window and every popout window. */
+  private queryAllWindows(selector: string): HTMLElement[] {
+    return this.getWindowBodies()
+      .flatMap((body) => Array.from(body.querySelectorAll<HTMLElement>(selector)));
+  }
+
+  /** Set the plugin's body classes and properties in every window. */
+  private applyBodyState(): void {
+    for (const body of this.getWindowBodies()) {
+      body.classList.add('jvt-active');
+      body.classList.remove('jvt-side-left', 'jvt-side-right');
+      body.classList.add(`jvt-side-${this.settings.side}`);
+      body.classList.toggle('jvt-hide-tab-icons', !this.settings.showTabIcons);
+      body.classList.toggle(
+        'jvt-sidebar-toggle-bottom',
+        this.settings.sidebarTogglePlacement === 'bottom'
+      );
+      body.classList.toggle(RESIZING_BODY_CLASS, this.resizeDrag !== null);
+      body.style.setProperty(TAB_WIDTH_PROPERTY, `${this.settings.tabBarWidth}px`);
+      body.style.setProperty(DIMMED_TAB_OPACITY_PROPERTY, `${this.settings.dimmedTabOpacity}%`);
+    }
   }
 
   async loadSettings(): Promise<void> {
@@ -437,32 +484,31 @@ export default class JustVerticalTabsPlugin extends Plugin {
       return;
     }
 
-    const body = this.app.workspace.containerEl.ownerDocument.body;
-    body.classList.remove('jvt-side-left', 'jvt-side-right');
-    body.classList.add(`jvt-side-${this.settings.side}`);
-    body.classList.toggle('jvt-hide-tab-icons', !this.settings.showTabIcons);
-    body.classList.toggle(
-      'jvt-sidebar-toggle-bottom',
-      this.settings.sidebarTogglePlacement === 'bottom'
-    );
-    body.style.setProperty(TAB_WIDTH_PROPERTY, `${this.settings.tabBarWidth}px`);
-    body.style.setProperty(DIMMED_TAB_OPACITY_PROPERTY, `${this.settings.dimmedTabOpacity}%`);
-
-    this.isVerticalActive = body.classList.contains('jvt-active');
-
+    this.applyBodyState();
     this.applyTogglePlacement();
     this.debouncedCollapsedLabelSync();
   }
 
   /** Coalesced handler for workspace layout-change events. */
   private handleLayoutChange(): void {
+    if (!this.isVerticalActive) {
+      return;
+    }
+
+    // A popout window may have opened, so make sure its body is set up too.
+    this.applyBodyState();
     this.ensureTabLabelObserver();
     this.patchWorkspaceDragBehavior();
     this.applyTogglePlacement();
     this.debouncedCollapsedLabelSync();
   }
 
-  private registerDragTracking(): void {
+  private registerDragTracking(win: Window): void {
+    if (this.dragTrackedWindows.has(win)) {
+      return;
+    }
+    this.dragTrackedWindows.add(win);
+
     const updateDragPosition = (event: DragEvent): void => {
       const now = performance.now();
       if (now - this.lastDragUpdateTime < DRAG_THROTTLE_MS) {
@@ -487,9 +533,9 @@ export default class JustVerticalTabsPlugin extends Plugin {
       };
     };
 
-    this.registerDomEvent(window, 'dragover', updateDragPosition, { capture: true });
-    this.registerDomEvent(window, 'drop', updateDragPositionOnDrop, { capture: true });
-    this.registerDomEvent(window, 'dragend', clearDragPosition, { capture: true });
+    this.registerDomEvent(win, 'dragover', updateDragPosition, { capture: true });
+    this.registerDomEvent(win, 'drop', updateDragPositionOnDrop, { capture: true });
+    this.registerDomEvent(win, 'dragend', clearDragPosition, { capture: true });
   }
 
   private patchWorkspaceDragBehavior(): void {
@@ -713,7 +759,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
     return null;
   }
 
-  /** All tab groups in the main workspace area, in layout order. */
+  /** All tab groups in the main workspace area and in popout windows, in layout order. */
   private getTabGroups(): TabGroupLike[] {
     const groups: TabGroupLike[] = [];
     const visit = (node: unknown): void => {
@@ -726,7 +772,9 @@ export default class JustVerticalTabsPlugin extends Plugin {
         candidate.children.forEach(visit);
       }
     };
-    visit((this.app.workspace as unknown as WorkspaceLike).rootSplit);
+    const workspace = this.app.workspace as unknown as WorkspaceLike;
+    visit(workspace.rootSplit);
+    visit(workspace.floatingSplit);
     return groups;
   }
 
@@ -770,9 +818,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
    */
   private ensureTabLabelObserver(): void {
     // Every tab bar can be collapsed independently, so watch all of them.
-    const containers = Array.from(
-      this.app.workspace.containerEl.querySelectorAll<HTMLElement>(TAB_HEADER_CONTAINER_SELECTOR)
-    );
+    const containers = this.queryAllWindows(TAB_HEADER_CONTAINER_SELECTOR);
 
     // If there's no container yet, clean up any stale observer.
     if (containers.length === 0) {
@@ -819,9 +865,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
    * Dirty-checks each label to avoid unnecessary DOM writes.
    */
   private syncCollapsedLabels(): void {
-    const tabHeaderInners = Array.from(
-      this.app.workspace.containerEl.querySelectorAll<HTMLElement>(TAB_HEADER_INNER_SELECTOR)
-    );
+    const tabHeaderInners = this.queryAllWindows(TAB_HEADER_INNER_SELECTOR);
 
     for (const innerEl of tabHeaderInners) {
       const titleEl = innerEl.querySelector<HTMLElement>('.workspace-tab-header-inner-title');
@@ -867,7 +911,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
   }
 
   /**
-   * Bring every vertical tab bar in the main workspace up to date: its
+   * Bring every vertical tab bar, in every window, up to date: its
    * collapsed state, its resize handle, its window-drag strip, and its
    * collapse button.
    */
@@ -963,9 +1007,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
   }
 
   private removeCollapseButtons(): void {
-    for (const button of Array.from(
-      this.app.workspace.containerEl.querySelectorAll<HTMLElement>(COLLAPSE_BUTTON_SELECTOR)
-    )) {
+    for (const button of this.queryAllWindows(COLLAPSE_BUTTON_SELECTOR)) {
       this.removeCollapseButton(button);
     }
   }
@@ -991,9 +1033,7 @@ export default class JustVerticalTabsPlugin extends Plugin {
   }
 
   private removeWindowDragRegions(): void {
-    for (const region of Array.from(
-      this.app.workspace.containerEl.querySelectorAll<HTMLElement>(`.${WINDOW_DRAG_REGION_CLASS}`)
-    )) {
+    for (const region of this.queryAllWindows(`.${WINDOW_DRAG_REGION_CLASS}`)) {
       region.remove();
     }
   }
@@ -1027,8 +1067,10 @@ export default class JustVerticalTabsPlugin extends Plugin {
       return;
     }
 
-    const handle = event.currentTarget;
-    if (!(handle instanceof HTMLElement) || handle.parentElement?.classList.contains(COLLAPSED_CLASS)) {
+    // `instanceof HTMLElement` fails for a handle in a popout window, which has its
+    // own HTMLElement class, so use Obsidian's cross-window instanceOf check.
+    const handle = event.currentTarget as Node | null;
+    if (!handle?.instanceOf(HTMLElement) || handle.parentElement?.classList.contains(COLLAPSED_CLASS)) {
       return;
     }
 
@@ -1044,7 +1086,9 @@ export default class JustVerticalTabsPlugin extends Plugin {
       startX: event.clientX,
       startWidth: this.settings.tabBarWidth,
     };
-    this.app.workspace.containerEl.ownerDocument.body.classList.add(RESIZING_BODY_CLASS);
+    for (const body of this.getWindowBodies()) {
+      body.classList.add(RESIZING_BODY_CLASS);
+    }
   };
 
   private readonly onResizePointerMove = (event: PointerEvent): void => {
@@ -1064,7 +1108,9 @@ export default class JustVerticalTabsPlugin extends Plugin {
 
     // Update the layout live; the setting is saved once, when the drag ends.
     this.settings.tabBarWidth = width;
-    this.app.workspace.containerEl.ownerDocument.body.style.setProperty(TAB_WIDTH_PROPERTY, `${width}px`);
+    for (const body of this.getWindowBodies()) {
+      body.style.setProperty(TAB_WIDTH_PROPERTY, `${width}px`);
+    }
   };
 
   private readonly onResizePointerUp = (event: PointerEvent): void => {
@@ -1096,7 +1142,9 @@ export default class JustVerticalTabsPlugin extends Plugin {
     if (handle.hasPointerCapture(pointerId)) {
       handle.releasePointerCapture(pointerId);
     }
-    this.app.workspace.containerEl.ownerDocument.body.classList.remove(RESIZING_BODY_CLASS);
+    for (const body of this.getWindowBodies()) {
+      body.classList.remove(RESIZING_BODY_CLASS);
+    }
 
     if (save && this.settings.tabBarWidth !== drag.startWidth) {
       void this.saveSettings();
