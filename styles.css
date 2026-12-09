@@ -422,5 +422,12 @@ body.jvt-active.jvt-is-resizing .mod-root .workspace-tab-header-container {
 body.jvt-active .mod-root .workspace-tab-header-inner-title,
 body.jvt-active.jvt-hide-tab-icons .mod-root .workspace-tab-header-container.jvt-collapsed .workspace-tab-header-inner::before {
   opacity: var(--jvt-tab-opacity, 100%);
-  transition: opacity 120ms ease-in-out;
+}
+
+/* Dimming switches instantly in both directions. This also overrides any
+   fade that Obsidian or a theme puts on these elements. */
+body.jvt-active .mod-root .workspace-tab-header-inner-title,
+body.jvt-active .mod-root .workspace-tab-header-inner::before,
+body.jvt-active .mod-root .workspace-tab-header.is-active {
+  transition: none !important;
 }
