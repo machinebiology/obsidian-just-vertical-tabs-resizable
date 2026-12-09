@@ -1,4 +1,4 @@
-import { Plugin, debounce, setIcon, setTooltip, type Debouncer } from 'obsidian';
+import { Platform, Plugin, debounce, setIcon, setTooltip, type Debouncer } from 'obsidian';
 import {
   DEFAULT_SETTINGS,
   JustVerticalTabsSettingTab,
@@ -104,11 +104,21 @@ export default class JustVerticalTabsPlugin extends Plugin {
     | null = null;
   /** Cached vertical-mode state, updated on settings change. */
   isVerticalActive = false;
-  /** Bound handler for collapse button clicks, stored for cleanup. */
+  /**
+   * Bound handler for collapse button clicks, stored for cleanup. A plain click
+   * toggles this tab bar. Ctrl-click (Cmd-click on macOS, where Ctrl-click opens
+   * the context menu instead) applies this button's action to every tab bar.
+   */
   private readonly collapseButtonClickHandler = (event: MouseEvent): void => {
     const container = (event.currentTarget as HTMLElement | null)?.parentElement;
     const group = this.getTabGroups().find((candidate) => candidate.tabHeaderContainerEl === container);
-    if (group) {
+    if (!group) {
+      return;
+    }
+
+    if (event.ctrlKey || event.metaKey) {
+      void this.setAllTabGroupsCollapsed(!this.isTabGroupCollapsed(group));
+    } else {
       void this.toggleTabGroupCollapsed(group);
     }
   };
@@ -890,7 +900,10 @@ export default class JustVerticalTabsPlugin extends Plugin {
   }
 
   private updateCollapseButton(button: HTMLElement, collapsed: boolean): void {
-    const actionLabel = collapsed ? 'Expand tab bar' : 'Collapse tab bar';
+    const modifier = Platform.isMacOS ? 'Cmd' : 'Ctrl';
+    const actionLabel = collapsed
+      ? `Expand tab bar\n${modifier}-click to expand all`
+      : `Collapse tab bar\n${modifier}-click to collapse all`;
 
     setTooltip(button, actionLabel, {
       placement: this.settings.side === 'right' ? 'left' : 'right',

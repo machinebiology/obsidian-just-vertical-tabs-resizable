@@ -398,8 +398,17 @@ export async function runPerTabBarCollapseTest(
     check(Object.values(plugin.settings.collapsedTabBars).length === 2,
       'Each tab bar must remember its own state.');
 
-    await plugin.setAllTabGroupsCollapsed(false);
-    check(sameStates(collapsedStates(), [false, false]), 'Expand all must expand every tab bar.');
+    // The first tab bar is expanded, so Ctrl-clicking its button collapses all.
+    const ctrlClick = (button: HTMLButtonElement): void => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }));
+    };
+    ctrlClick(collapseButton(first));
+    check(sameStates(collapsedStates(), [true, true]), 'Ctrl-clicking a collapse button must collapse every tab bar.');
+    ctrlClick(collapseButton(second));
+    check(sameStates(collapsedStates(), [false, false]), 'Ctrl-clicking an expand button must expand every tab bar.');
+
+    await plugin.setAllTabGroupsCollapsed(true);
+    check(sameStates(collapsedStates(), [true, true]), 'Collapse all must collapse every tab bar.');
   } finally {
     splitLeaf?.detach();
     workspace.setActiveLeaf(originalLeaf, { focus: false });

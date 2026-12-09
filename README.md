@@ -14,7 +14,7 @@ Enables you to have note tabs aligned vertically instead of horizontally.
 - Optional tab icons toggle
 - Collapse each tab bar down to icons, or title initials when icons are hidden; split panes collapse independently and remember their state, and a setting chooses whether new tab bars start collapsed
 - Commands to toggle the active tab bar, or collapse or expand all of them
-- A collapse/expand button on every vertical tab bar, pinned to the bottom in every placement, directly above the sidebar button when both are at the bottom
+- A collapse/expand button on every vertical tab bar (Ctrl-click, or Cmd-click on macOS, to apply it to all tab bars), pinned to the bottom in every placement, directly above the sidebar button when both are at the bottom
 - Optional toggle to hide/show the collapse/expand button
 
 ## Installation
