@@ -253,10 +253,8 @@ body.jvt-active .mod-root .workspace-tab-container > .workspace-leaf {
   max-width: 100% !important;
 }
 
-/* The active background is faded by mixing it with transparent rather than by
-   setting opacity, which would also fade the tab's icon. See section 4. */
 body.jvt-active .mod-root .workspace-tab-header.is-active {
-  background-color: color-mix(in srgb, var(--background-modifier-hover) var(--jvt-tab-opacity, 100%), transparent) !important;
+  background-color: var(--background-modifier-hover) !important;
   box-shadow: none !important;
 }
 
@@ -266,7 +264,7 @@ body.jvt-active .mod-root .workspace-tab-header.is-active::after {
 }
 
 body.is-focused.jvt-active .mod-root .workspace-tab-header.is-active {
-  background-color: color-mix(in srgb, var(--tab-background-active) var(--jvt-tab-opacity, 100%), transparent) !important;
+  background-color: var(--tab-background-active) !important;
   box-shadow: none !important;
 }
 
@@ -406,28 +404,21 @@ body.jvt-active.jvt-is-resizing * {
   user-select: none !important;
 }
 
-/* --- 4. Dimmed tabs --- */
-/* Tab titles and the active tab's background are dimmed until the pointer is
-   over the tab bar (its tabs or its empty space). Icons are never dimmed.
+/* --- 4. Dimmed tab bar --- */
+/* Everything inside a tab bar is dimmed by the same amount until the pointer
+   is over that tab bar (its tabs or its empty space): the tabs with their
+   titles, icons, pins and active highlight, and the new-tab, tab-list,
+   collapse and sidebar buttons. One opacity on each direct child does this
+   uniformly. The tab bar's own background stays at full opacity, because
+   dimming it would let the editor's edge show through.
    --jvt-dimmed-tab-opacity is set on the body from the plugin settings. */
-body.jvt-active .mod-root .workspace-tab-header-container {
-  --jvt-tab-opacity: var(--jvt-dimmed-tab-opacity, 100%);
-}
-
-body.jvt-active .mod-root .workspace-tab-header-container:hover,
-body.jvt-active.jvt-is-resizing .mod-root .workspace-tab-header-container {
-  --jvt-tab-opacity: 100%;
-}
-
-body.jvt-active .mod-root .workspace-tab-header-inner-title,
-body.jvt-active.jvt-hide-tab-icons .mod-root .workspace-tab-header-container.jvt-collapsed .workspace-tab-header-inner::before {
-  opacity: var(--jvt-tab-opacity, 100%);
-}
-
-/* Dimming switches instantly in both directions. This also overrides any
-   fade that Obsidian or a theme puts on these elements. */
-body.jvt-active .mod-root .workspace-tab-header-inner-title,
-body.jvt-active .mod-root .workspace-tab-header-inner::before,
-body.jvt-active .mod-root .workspace-tab-header.is-active {
+body.jvt-active .mod-root .workspace-tab-header-container > * {
+  opacity: var(--jvt-dimmed-tab-opacity, 100%);
+  /* Switch instantly in both directions, overriding any fade from Obsidian or a theme. */
   transition: none !important;
+}
+
+body.jvt-active .mod-root .workspace-tab-header-container:hover > *,
+body.jvt-active.jvt-is-resizing .mod-root .workspace-tab-header-container > * {
+  opacity: 1;
 }

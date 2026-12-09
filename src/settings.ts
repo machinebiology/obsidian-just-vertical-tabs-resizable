@@ -16,7 +16,7 @@ export interface JustVerticalTabsSettings {
   showCollapseTabBarButton: boolean;
   /** Width of the expanded vertical tab bar, in pixels. */
   tabBarWidth: number;
-  /** Opacity, in percent, of tab titles and the active tab's background while the pointer is away from the tab bar. */
+  /** Opacity, in percent, of a tab bar's contents while the pointer is away from it. */
   dimmedTabOpacity: number;
 }
 
@@ -84,8 +84,8 @@ export class JustVerticalTabsSettingTab extends PluginSettingTab {
         },
       },
       {
-        name: 'Dimmed tab opacity',
-        desc: "Opacity of tab titles and the active tab's highlight while the mouse is outside the tab bar. Tab icons stay at full opacity. Moving the mouse over a tab bar restores its tabs to full opacity. Set to 100% to turn dimming off.",
+        name: 'Dimmed tab bar opacity',
+        desc: 'Opacity of everything in a tab bar (tabs, icons and buttons) while the mouse is outside it. Moving the mouse over a tab bar restores it to full opacity. Set to 100% to turn dimming off.',
         control: {
           type: 'slider',
           key: 'dimmedTabOpacity',

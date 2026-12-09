@@ -351,7 +351,7 @@ export async function runTabBarResizeTest(
   return 'Tab-bar width setting, clamping, resize-handle visibility, and window-drag strips on both sides';
 }
 
-/** Tab titles are dimmed by the configured amount while icons stay at full opacity. */
+/** Everything in a tab bar is dimmed by the configured amount, but not the tab bar's background. */
 export async function runDimmedTabsTest(
   app: App,
   plugin: JustVerticalTabsPlugin,
@@ -363,15 +363,25 @@ export async function runDimmedTabsTest(
     app.workspace.containerEl.querySelectorAll<HTMLElement>(`.mod-root .workspace-tab-header-container:not(:hover) ${selector}`),
   ).map((element) => Number(win.getComputedStyle(element).opacity));
   try {
-    plugin.settings = { ...originalSettings, showTabIcons: true, collapseNewTabBars: false, collapsedTabBars: {} };
+    plugin.settings = {
+      ...originalSettings, showTabIcons: true, collapseNewTabBars: false, collapsedTabBars: {}, showCollapseTabBarButton: true,
+    };
     await plugin.updateDimmedTabOpacity(30);
     check(doc.body.style.getPropertyValue('--jvt-dimmed-tab-opacity') === '30%',
       'The dimmed-tab opacity setting must be applied to the body.');
-    const titles = opacityOf('.workspace-tab-header-inner-title');
-    check(titles.length > 0, 'There must be a tab title outside a hovered tab bar (keep the mouse away from the tab bars).');
-    check(titles.every((opacity) => Math.abs(opacity - 0.3) < 0.01), 'Tab titles must use the dimmed opacity.');
-    check(opacityOf('.workspace-tab-header-inner-icon').every((opacity) => opacity === 1),
-      'Tab icons must not be dimmed.');
+    const children = opacityOf('> *');
+    check(children.length > 0, 'There must be a tab bar outside the mouse pointer (keep the mouse away from the tab bars).');
+    check(children.every((opacity) => Math.abs(opacity - 0.3) < 0.01),
+      'Everything in the tab bar (tabs, icons, and buttons) must use the dimmed opacity.');
+    for (const selector of ['.workspace-tab-header-container-inner', '.workspace-tab-header-new-tab', '.jvt-collapse-tab-bar-button']) {
+      const matches = opacityOf(`> ${selector}`);
+      check(matches.length > 0 && matches.every((opacity) => Math.abs(opacity - 0.3) < 0.01),
+        `${selector} must be dimmed.`);
+    }
+    const containerOpacities = Array.from(
+      app.workspace.containerEl.querySelectorAll<HTMLElement>('.mod-root .workspace-tab-header-container'),
+    ).map((element) => Number(win.getComputedStyle(element).opacity));
+    check(containerOpacities.every((opacity) => opacity === 1), 'The tab bar background must not be dimmed.');
     const savedOpacity = (): number => plugin.settings.dimmedTabOpacity;
     await plugin.updateDimmedTabOpacity(-20);
     check(savedOpacity() === 0, 'Opacities below the minimum must be clamped.');
@@ -381,7 +391,7 @@ export async function runDimmedTabsTest(
     plugin.settings = originalSettings;
     await plugin.saveSettings();
   }
-  return 'Dimmed-tab opacity setting, clamping, and undimmed icons';
+  return 'Dimmed tab bar opacity setting, uniform dimming of tab bar contents, and clamping';
 }
 
 /** Each tab bar has its own collapse button, and it changes only that tab bar. */

@@ -12,7 +12,7 @@ Enables you to have note tabs aligned vertically instead of horizontally.
 - Resize the tab bar by dragging its inner edge (double-click the edge to reset), or set the width in settings
 - Stable left-sidebar button at the top-left of the active note header, before navigation; the native control remains available when the header is hidden
 - Right-sidebar toggle placement options: native, note header, or bottom of the vertical tab bar (custom buttons stay in place when toggled)
-- Tab titles and the active tab's highlight are dimmed (to 50% opacity by default, adjustable in settings) until the mouse is over the tab bar; tab icons are never dimmed
+- Each tab bar's contents (tabs, icons and buttons) are dimmed (to 50% opacity by default, adjustable in settings) until the mouse is over that tab bar
 - Optional tab icons toggle
 - Collapse each tab bar down to icons, or title initials when icons are hidden; split panes collapse independently and remember their state, and a setting chooses whether new tab bars start collapsed
 - Commands to toggle the active tab bar, or collapse or expand all of them
