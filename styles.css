@@ -123,12 +123,31 @@ body.jvt-active.jvt-hide-tab-icons .mod-root .workspace-tab-header-inner-icon {
   display: none !important;
 }
 
+/* Hovering a tab must not change its size, or the tab list jitters. The close
+   button floats over the right end of the tab instead of taking up space, and
+   the status container (pin) is hidden but keeps its space. */
+body.jvt-active .mod-root .workspace-tab-header-inner {
+  position: relative;
+}
+
 body.jvt-active .mod-root .workspace-tab-header-inner-close-button {
-  flex-shrink: 0;
+  position: absolute !important;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  margin: 0 !important;
+  padding: 0 !important;
   display: none !important;
   align-items: center;
-  margin-left: auto;
+  justify-content: center;
   opacity: 0.6;
+}
+
+body.jvt-active .mod-root .workspace-tab-header-inner-close-button svg {
+  width: 14px;
+  height: 14px;
 }
 
 body.jvt-active .mod-root .workspace-tab-header-inner-close-button:hover {
@@ -139,8 +158,14 @@ body.jvt-active .mod-root .workspace-tab-header:hover .workspace-tab-header-inne
   display: flex !important;
 }
 
+/* Keep the title clear of the close button. This only moves where long
+   titles are cut off; the tab's height stays the same. */
+body.jvt-active .mod-root .workspace-tab-header:hover .workspace-tab-header-inner-title {
+  padding-right: 18px;
+}
+
 body.jvt-active .mod-root .workspace-tab-header:hover .workspace-tab-header-status-container {
-  display: none !important;
+  visibility: hidden !important;
 }
 
 body.jvt-active .mod-root .workspace-tab-header-status-container {
