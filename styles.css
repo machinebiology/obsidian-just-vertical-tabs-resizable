@@ -69,7 +69,7 @@ body.jvt-active .mod-root .workspace-tab-header {
   flex-basis: auto !important;
   height: auto !important;
   min-height: 0 !important;
-  padding: 4px 8px !important;
+  padding: 0 !important;
   border-radius: var(--radius-s) !important;
   cursor: pointer;
 }
@@ -84,7 +84,12 @@ body.jvt-active .mod-root .workspace-tab-header-inner {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0;
+  /* The padding lives here rather than on the tab so that Obsidian's own hover
+     background on this element fills the whole tab, with no second shade
+     around it. */
+  box-sizing: border-box;
+  padding: 4px 8px !important;
+  border-radius: var(--radius-s) !important;
   justify-content: flex-start;
   text-align: left;
 }
@@ -133,7 +138,7 @@ body.jvt-active .mod-root .workspace-tab-header-inner {
 body.jvt-active .mod-root .workspace-tab-header-inner-close-button {
   position: absolute !important;
   top: 50%;
-  right: 0;
+  right: 8px;
   transform: translateY(-50%);
   width: 18px;
   height: 18px;
@@ -308,11 +313,8 @@ body.jvt-active .mod-root .workspace-tab-header-container.jvt-collapsed {
   max-width: var(--jvt-collapsed-tab-width, 44px) !important;
 }
 
-body.jvt-active .mod-root .workspace-tab-header-container.jvt-collapsed .workspace-tab-header {
-  padding: 6px 4px !important;
-}
-
 body.jvt-active .mod-root .workspace-tab-header-container.jvt-collapsed .workspace-tab-header-inner {
+  padding: 6px 4px !important;
   justify-content: center;
   gap: 0;
 }
